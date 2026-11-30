@@ -1119,7 +1119,7 @@ async function renderPrintableSheets() {
     const paperSize = document.getElementById('sheetPaperSizeSelect')?.value || 'letter';
     const orientChoice = document.getElementById('sheetOrientationSelect')?.value || 'auto';
 
-    const isMinimal = styleMode === 'minimal' || copiesCount >= 4;
+    const isMinimal = styleMode === 'minimal' || copiesCount >= 6;
     const finalOrientation = resolveBestOrientation(copiesCount, ex.questionCount, orientChoice);
 
     const cssSizeName = paperSize === 'legal' ? 'legal' : 'letter';
@@ -1592,7 +1592,7 @@ function buildHighResSheetPageCanvas() {
     const paperSize = document.getElementById('sheetPaperSizeSelect')?.value || 'letter';
     const orientChoice = document.getElementById('sheetOrientationSelect')?.value || 'auto';
 
-    const isMinimal = styleMode === 'minimal' || copiesCount >= 4;
+    const isMinimal = styleMode === 'minimal' || copiesCount >= 6;
     const finalOrientation = resolveBestOrientation(copiesCount, ex.questionCount, orientChoice);
 
     // Resolución 300 DPI real sin deformación (Carta: 216x279mm, Oficio: 216x330mm)

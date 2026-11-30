@@ -684,6 +684,61 @@ input:focus, select:focus {
     border: 1px dashed #64748b;
 }
 
+/* Ajuste proporcional cuando se imprimen 4 hojas en formato Completo ICFES */
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card),
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) {
+    padding: 15px 16px;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .fiducial-mark,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .fiducial-mark {
+    width: 14px;
+    height: 14px;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .sheet-header-box,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .sheet-header-box {
+    padding: 6px 10px;
+    margin: 6px 6px 6px 6px;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .sheet-title-block h3,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .sheet-title-block h3 {
+    font-size: 0.82rem;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .sheet-student-fields,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .sheet-student-fields {
+    margin: 0 6px 6px 6px;
+    padding: 5px 8px;
+    font-size: 0.64rem;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .field-line,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .field-line {
+    height: 14px;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .sheet-instructions-bar,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .sheet-instructions-bar {
+    margin: 0 6px 8px 6px;
+    padding: 4px 8px;
+    font-size: 0.6rem;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .sheet-column-box,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .sheet-column-box {
+    padding: 5px 7px;
+    gap: 3.5px;
+}
+
+.grid-4-portrait .icfes-sheet-card:not(.minimal-card) .omr-print-bubble,
+.grid-4-landscape .icfes-sheet-card:not(.minimal-card) .omr-print-bubble {
+    width: 16px;
+    height: 16px;
+    font-size: 0.56rem;
+}
+
 .fiducial-mark {
     width: 18px;
     height: 18px;
