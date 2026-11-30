@@ -811,6 +811,9 @@ function showAppModal({ icon = 'fa-trophy', title, bodyHtml, showInput = false, 
 }
 
 function switchView(viewName) {
+    if (viewName !== 'game') {
+        exitTriviaFocusMode();
+    }
     if (appState.game.active && viewName !== 'game') {
         showToast(t('toastFinishCurrentGame'), 'fa-triangle-exclamation');
         return;
@@ -2933,6 +2936,23 @@ function toggleTriviaFocusMode() {
     if (isFocus && document.documentElement.requestFullscreen) {
         document.documentElement.requestFullscreen().catch(() => {});
     } else if (!isFocus && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+    }
+}
+
+function exitTriviaFocusMode() {
+    if (!document.body.classList.contains('focus-mode')) return;
+
+    document.body.classList.remove('focus-mode');
+    const icon = document.getElementById('focusTriviaIcon');
+    const label = document.getElementById('uiBtnFocusTrivia');
+
+    if (icon) icon.className = 'fa-solid fa-expand';
+    if (label) {
+        label.textContent = appState.lang === 'en' ? 'Focus' : 'Concentración';
+    }
+
+    if (document.fullscreenElement && document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
     }
 }
