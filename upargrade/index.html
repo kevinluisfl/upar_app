@@ -151,6 +151,9 @@
                                 <option value="3">A, B, C (3)</option>
                                 <option value="4" selected>A, B, C, D (4)</option>
                                 <option value="5">A, B, C, D, E (5)</option>
+                                <option value="6">A–F (6)</option>
+                                <option value="7">A–G (7)</option>
+                                <option value="8">A–H (8)</option>
                             </select>
                         </div>
                     </div>
@@ -212,16 +215,55 @@
                             <p class="text-muted-xs" id="uiAnswerKeySub">Marca la burbuja correcta para cada pregunta o pega una secuencia rápida.</p>
                         </div>
                         <div class="key-quick-actions">
-                            <button class="btn-mini" onclick="fillRandomKey()" title="Llenar aleatoriamente">
+                            <button type="button" class="btn-mini" id="btnToggleBlockOptions" onclick="toggleBlockOptionsPanel()" title="Configurar opciones por rango de preguntas (ej. Inglés ICFES A–H)">
+                                <i class="fa-solid fa-layer-group"></i> <span id="uiBtnBlockOptions">Por bloque</span>
+                            </button>
+                            <button type="button" class="btn-mini" onclick="fillRandomKey()" title="Llenar aleatoriamente">
                                 <i class="fa-solid fa-shuffle"></i> <span id="uiBtnRandomKey">Aleatorio</span>
                             </button>
                         </div>
                     </div>
 
+                    <!-- Panel plegable de opciones por bloque (estilo ICFES mixto) -->
+                    <div id="blockOptionsPanel" class="block-options-panel hidden">
+                        <div class="block-options-row">
+                            <div class="block-field">
+                                <label for="blockStartQ" id="uiLabelBlockFrom">Desde</label>
+                                <input type="number" id="blockStartQ" min="1" max="50" value="1">
+                            </div>
+                            <div class="block-field">
+                                <label for="blockEndQ" id="uiLabelBlockTo">Hasta</label>
+                                <input type="number" id="blockEndQ" min="1" max="50" value="5">
+                            </div>
+                            <div class="block-field block-field-select">
+                                <label for="blockOptionsCount" id="uiLabelBlockOpts">Opciones</label>
+                                <select id="blockOptionsCount">
+                                    <option value="3">A–C (3)</option>
+                                    <option value="4">A–D (4)</option>
+                                    <option value="5">A–E (5)</option>
+                                    <option value="6">A–F (6)</option>
+                                    <option value="7">A–G (7)</option>
+                                    <option value="8" selected>A–H (8)</option>
+                                </select>
+                            </div>
+                            <div class="block-actions">
+                                <button type="button" class="btn-primary-md" onclick="applyBlockOptionsRange()">
+                                    <i class="fa-solid fa-check"></i> <span id="uiBtnApplyBlock">Aplicar</span>
+                                </button>
+                                <button type="button" class="btn-utility" onclick="resetAllQuestionOptions()" title="Restablecer todas las preguntas a la opción base">
+                                    <i class="fa-solid fa-rotate-left"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Resumen discreto (solo visible cuando hay bloques personalizados) -->
+                    <div id="customBlocksSummary" class="block-summary-bar hidden"></div>
+
                     <!-- Barra de pegado rápido de clave (ej. ABCDABCD...) -->
                     <div class="quick-key-bar">
                         <input type="text" id="quickKeyStringInput" placeholder="Pegado rápido: ej. ABCDABCDAA..." class="font-mono">
-                        <button class="btn-utility" onclick="applyQuickKeyString()">
+                        <button type="button" class="btn-utility" onclick="applyQuickKeyString()">
                             <i class="fa-solid fa-bolt text-indigo"></i> <span id="uiBtnApplyPattern">Aplicar</span>
                         </button>
                     </div>
@@ -287,6 +329,9 @@
                     </button>
                 </div>
             </div>
+
+            <!-- Aviso no bloqueante de legibilidad OMR (solo visible cuando las burbujas quedan muy pequeñas) -->
+            <div id="sheetLegibilityAlert" class="sheet-legibility-alert hidden no-print" role="status"></div>
 
             <!-- Contenedor de Páginas Imprimibles -->
             <div id="printableAreaContainer" class="printable-area-container">

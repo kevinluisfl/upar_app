@@ -12,7 +12,88 @@ const STORAGE_KEYS = {
     LANG: 'upargrade_lang'
 };
 
-const LETTERS = ['A', 'B', 'C', 'D', 'E'];
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+function clampOptionsCount(val, fallback = 4) {
+    const n = parseInt(val, 10);
+    if (isNaN(n)) return fallback;
+    return Math.max(3, Math.min(8, n));
+}
+
+function getQuestionOptionsCount(ex, qNum) {
+    if (!ex) return 4;
+    const base = clampOptionsCount(ex.optionsCount, 4);
+    const custom = ex.questionOptions && ex.questionOptions[qNum];
+    return custom ? clampOptionsCount(custom, base) : base;
+}
+
+function getQuestionLetters(ex, qNum) {
+    return LETTERS.slice(0, getQuestionOptionsCount(ex, qNum));
+}
+
+function getMaxOptionsInExam(ex) {
+    if (!ex) return 4;
+    let maxOpt = clampOptionsCount(ex.optionsCount, 4);
+    if (ex.questionOptions && typeof ex.questionOptions === 'object') {
+        for (let q = 1; q <= (ex.questionCount || 20); q++) {
+            const qOpt = getQuestionOptionsCount(ex, q);
+            if (qOpt > maxOpt) maxOpt = qOpt;
+        }
+    }
+    return maxOpt;
+}
+
+function hasCustomQuestionOptions(ex) {
+    if (!ex || !ex.questionOptions || typeof ex.questionOptions !== 'object') return false;
+    const base = clampOptionsCount(ex.optionsCount, 4);
+    for (let q = 1; q <= (ex.questionCount || 20); q++) {
+        if (ex.questionOptions[q] && clampOptionsCount(ex.questionOptions[q], base) !== base) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function encodeQuestionOptionsCompact(ex) {
+    if (!hasCustomQuestionOptions(ex)) return '';
+    const base = clampOptionsCount(ex.optionsCount, 4);
+    const parts = [];
+    let q = 1;
+    while (q <= ex.questionCount) {
+        const opt = getQuestionOptionsCount(ex, q);
+        if (opt !== base) {
+            let end = q;
+            while (end + 1 <= ex.questionCount && getQuestionOptionsCount(ex, end + 1) === opt) {
+                end++;
+            }
+            parts.push(q === end ? `${q}:${opt}` : `${q}-${end}:${opt}`);
+            q = end + 1;
+        } else {
+            q++;
+        }
+    }
+    return parts.join(',');
+}
+
+function decodeQuestionOptionsCompact(str) {
+    if (!str || typeof str !== 'string') return undefined;
+    const map = {};
+    str.split(',').forEach(token => {
+        const [rangePart, optPart] = token.split(':');
+        const opt = clampOptionsCount(optPart, 0);
+        if (!rangePart || opt < 3 || opt > 8) return;
+        if (rangePart.includes('-')) {
+            const [s, e] = rangePart.split('-').map(n => parseInt(n, 10));
+            if (!isNaN(s) && !isNaN(e) && s <= e) {
+                for (let q = s; q <= e; q++) map[q] = opt;
+            }
+        } else {
+            const q = parseInt(rangePart, 10);
+            if (!isNaN(q)) map[q] = opt;
+        }
+    });
+    return Object.keys(map).length > 0 ? map : undefined;
+}
 
 /* --------------------------------------------------------------------------
    0. INTERNACIONALIZACIÓN COMPLETA (ES / EN)
@@ -55,6 +136,14 @@ const I18N = {
         placeholderQuickKey: 'Pegado rápido: ej. ABCDABCDAA...',
         btnRandomKey: 'Aleatorio',
         btnApplyPattern: 'Aplicar',
+        btnBlockOptions: 'Por bloque',
+        labelBlockFrom: 'Desde',
+        labelBlockTo: 'Hasta',
+        labelBlockOpts: 'Opciones',
+        btnApplyBlock: 'Aplicar',
+        customBlocksLabel: 'Bloques personalizados:',
+        toastBlockApplied: (s, e, lastLetter) => `Preguntas ${s}–${e} configuradas con opciones A–${lastLetter}`,
+        toastBlockReset: 'Todas las preguntas restablecidas a la opción base',
         sheetPreviewTitle: 'Vista Previa de Hoja OMR Tipo ICFES',
         sheetPreviewSub: 'Elige entre el formato completo o el formato simplificado (hasta 6 hojas por página).',
         labelShowKeySheet: 'Hoja Guía Docente',
@@ -196,6 +285,14 @@ const I18N = {
         placeholderQuickKey: 'Quick paste: e.g. ABCDABCDAA...',
         btnRandomKey: 'Randomize',
         btnApplyPattern: 'Apply',
+        btnBlockOptions: 'By block',
+        labelBlockFrom: 'From',
+        labelBlockTo: 'To',
+        labelBlockOpts: 'Choices',
+        btnApplyBlock: 'Apply',
+        customBlocksLabel: 'Custom blocks:',
+        toastBlockApplied: (s, e, lastLetter) => `Questions ${s}–${e} set to choices A–${lastLetter}`,
+        toastBlockReset: 'All questions reset to base choices',
         sheetPreviewTitle: 'ICFES-Style OMR Answer Sheet Preview',
         sheetPreviewSub: 'Choose between full ICFES layout or simplified compact layout (up to 6 per page).',
         labelShowKeySheet: 'Teacher Key Sheet',
@@ -621,8 +718,15 @@ function handleQuestionCountChange(val) {
     const ex = appState.activeExam;
     ex.questionCount = count;
 
-    const allowedLetters = LETTERS.slice(0, ex.optionsCount);
+    if (ex.questionOptions && typeof ex.questionOptions === 'object') {
+        Object.keys(ex.questionOptions).forEach(k => {
+            if (parseInt(k, 10) > count) delete ex.questionOptions[k];
+        });
+        if (Object.keys(ex.questionOptions).length === 0) delete ex.questionOptions;
+    }
+
     for (let i = 1; i <= count; i++) {
+        const allowedLetters = getQuestionLetters(ex, i);
         if (!ex.answers[i] || !allowedLetters.includes(ex.answers[i])) {
             ex.answers[i] = 'A';
         }
@@ -633,12 +737,21 @@ function handleQuestionCountChange(val) {
 }
 
 function handleOptionsCountChange(val) {
-    const optCount = parseInt(val, 10) || 4;
+    const optCount = clampOptionsCount(val, 4);
     const ex = appState.activeExam;
     ex.optionsCount = optCount;
 
-    const allowed = LETTERS.slice(0, optCount);
+    if (ex.questionOptions && typeof ex.questionOptions === 'object') {
+        Object.keys(ex.questionOptions).forEach(k => {
+            if (clampOptionsCount(ex.questionOptions[k], optCount) === optCount) {
+                delete ex.questionOptions[k];
+            }
+        });
+        if (Object.keys(ex.questionOptions).length === 0) delete ex.questionOptions;
+    }
+
     for (let i = 1; i <= ex.questionCount; i++) {
+        const allowed = getQuestionLetters(ex, i);
         if (!allowed.includes(ex.answers[i])) {
             ex.answers[i] = 'A';
         }
@@ -647,29 +760,145 @@ function handleOptionsCountChange(val) {
     renderPrintableSheets();
 }
 
+function toggleBlockOptionsPanel() {
+    const panel = document.getElementById('blockOptionsPanel');
+    if (!panel) return;
+    panel.classList.toggle('hidden');
+    if (!panel.classList.contains('hidden')) {
+        syncBlockRangeBounds();
+    }
+}
+
+function syncBlockRangeBounds() {
+    const ex = appState.activeExam;
+    if (!ex) return;
+    const startEl = document.getElementById('blockStartQ');
+    const endEl = document.getElementById('blockEndQ');
+    if (!startEl || !endEl) return;
+
+    startEl.max = ex.questionCount;
+    endEl.max = ex.questionCount;
+
+    if (parseInt(startEl.value, 10) > ex.questionCount) startEl.value = 1;
+    if (parseInt(endEl.value, 10) > ex.questionCount) endEl.value = ex.questionCount;
+}
+
+function renderCustomBlocksSummary() {
+    const ex = appState.activeExam;
+    const summaryEl = document.getElementById('customBlocksSummary');
+    if (!summaryEl || !ex) return;
+
+    const encoded = encodeQuestionOptionsCompact(ex);
+    if (!encoded) {
+        summaryEl.classList.add('hidden');
+        summaryEl.innerHTML = '';
+        return;
+    }
+
+    const prefix = appState.lang === 'en' ? 'Q' : 'P';
+    const badges = encoded.split(',').map(part => {
+        const [rangePart, optStr] = part.split(':');
+        const opt = clampOptionsCount(optStr, 4);
+        const lastLetter = LETTERS[opt - 1] || 'D';
+        return `${prefix}${rangePart.replace('-', '–')} (A–${lastLetter})`;
+    }).join(' • ');
+
+    summaryEl.classList.remove('hidden');
+    summaryEl.innerHTML = `
+        <span><i class="fa-solid fa-layer-group"></i> ${t('customBlocksLabel')} ${badges}</span>
+        <button type="button" class="btn-mini" onclick="resetAllQuestionOptions()" title="${t('toastBlockReset')}">
+            <i class="fa-solid fa-rotate-left"></i>
+        </button>
+    `;
+}
+
+function applyBlockOptionsRange() {
+    const ex = appState.activeExam;
+    if (!ex) return;
+
+    let startQ = parseInt(document.getElementById('blockStartQ')?.value, 10) || 1;
+    let endQ = parseInt(document.getElementById('blockEndQ')?.value, 10) || ex.questionCount;
+    const optCount = clampOptionsCount(document.getElementById('blockOptionsCount')?.value, 8);
+
+    startQ = Math.max(1, Math.min(ex.questionCount, startQ));
+    endQ = Math.max(1, Math.min(ex.questionCount, endQ));
+    if (startQ > endQ) [startQ, endQ] = [endQ, startQ];
+
+    const baseOpt = clampOptionsCount(ex.optionsCount, 4);
+    if (!ex.questionOptions || typeof ex.questionOptions !== 'object') {
+        ex.questionOptions = {};
+    }
+
+    for (let q = startQ; q <= endQ; q++) {
+        if (optCount === baseOpt) {
+            delete ex.questionOptions[q];
+        } else {
+            ex.questionOptions[q] = optCount;
+        }
+        const allowed = getQuestionLetters(ex, q);
+        if (!allowed.includes(ex.answers[q])) {
+            ex.answers[q] = 'A';
+        }
+    }
+
+    if (Object.keys(ex.questionOptions).length === 0) {
+        delete ex.questionOptions;
+    }
+
+    renderAnswerKeyGrid();
+    renderPrintableSheets();
+    showToast(t('toastBlockApplied')(startQ, endQ, LETTERS[optCount - 1]), 'fa-layer-group');
+}
+
+function resetAllQuestionOptions() {
+    const ex = appState.activeExam;
+    if (!ex) return;
+
+    delete ex.questionOptions;
+    for (let q = 1; q <= ex.questionCount; q++) {
+        const allowed = getQuestionLetters(ex, q);
+        if (!allowed.includes(ex.answers[q])) {
+            ex.answers[q] = 'A';
+        }
+    }
+
+    renderAnswerKeyGrid();
+    renderPrintableSheets();
+    showToast(t('toastBlockReset'), 'fa-rotate-left');
+}
+
 function renderAnswerKeyGrid() {
     const ex = appState.activeExam;
     const container = document.getElementById('answerKeyGrid');
     if (!container || !ex) return;
 
-    const activeLetters = LETTERS.slice(0, ex.optionsCount);
+    const baseOpt = clampOptionsCount(ex.optionsCount, 4);
+    const maxOpt = getMaxOptionsInExam(ex);
+    container.classList.toggle('has-wide-options', maxOpt > 5);
+
     let html = '';
 
     for (let q = 1; q <= ex.questionCount; q++) {
+        const activeLetters = getQuestionLetters(ex, q);
         const currentAns = ex.answers[q] || 'A';
+        const isCustom = activeLetters.length !== baseOpt;
+        const isWide = activeLetters.length > 5;
+
         const bubblesHtml = activeLetters.map(letter => {
             const isSel = currentAns === letter ? 'selected' : '';
             return `<button type="button" class="bubble-btn ${isSel}" onclick="setQuestionAnswerKey(${q}, '${letter}')">${letter}</button>`;
         }).join('');
 
         html += `
-            <div class="key-row-item">
+            <div class="key-row-item ${isCustom ? 'is-custom-options' : ''} ${isWide ? 'is-wide-options' : ''}">
                 <span class="key-q-num">${String(q).padStart(2, '0')}.</span>
                 <div class="key-bubbles-group">${bubblesHtml}</div>
             </div>
         `;
     }
     container.innerHTML = html;
+    syncBlockRangeBounds();
+    renderCustomBlocksSummary();
 }
 
 function setQuestionAnswerKey(qNum, letter) {
@@ -681,8 +910,8 @@ function setQuestionAnswerKey(qNum, letter) {
 
 function fillRandomKey() {
     const ex = appState.activeExam;
-    const allowed = LETTERS.slice(0, ex.optionsCount);
     for (let q = 1; q <= ex.questionCount; q++) {
+        const allowed = getQuestionLetters(ex, q);
         ex.answers[q] = allowed[Math.floor(Math.random() * allowed.length)];
     }
     renderAnswerKeyGrid();
@@ -691,13 +920,13 @@ function fillRandomKey() {
 }
 
 function applyQuickKeyString() {
-    const raw = (document.getElementById('quickKeyStringInput').value || '').toUpperCase().replace(/[^A-E]/g, '');
+    const raw = (document.getElementById('quickKeyStringInput').value || '').toUpperCase().replace(/[^A-H]/g, '');
     if (!raw) return;
     const ex = appState.activeExam;
-    const allowed = LETTERS.slice(0, ex.optionsCount);
 
     for (let i = 0; i < Math.min(raw.length, ex.questionCount); i++) {
         const ch = raw[i];
+        const allowed = getQuestionLetters(ex, i + 1);
         if (allowed.includes(ch)) {
             ex.answers[i + 1] = ch;
         }
@@ -909,11 +1138,25 @@ function renderSavedExamsList() {
     const startIdx = (savedExamsCurrentPage - 1) * SAVED_EXAMS_PAGE_SIZE;
     const pageItems = filtered.slice(startIdx, startIdx + SAVED_EXAMS_PAGE_SIZE);
 
+    const getOptionsRangeLabel = (ex) => {
+        if (!hasCustomQuestionOptions(ex)) return `${ex.optionsCount} ${t('optionsShort')}`;
+        let minOpt = clampOptionsCount(ex.optionsCount, 4);
+        let maxOpt = minOpt;
+        for (let q = 1; q <= (ex.questionCount || 20); q++) {
+            const o = getQuestionOptionsCount(ex, q);
+            if (o < minOpt) minOpt = o;
+            if (o > maxOpt) maxOpt = o;
+        }
+        return minOpt === maxOpt
+            ? `${maxOpt} ${t('optionsShort')}`
+            : `${minOpt}–${maxOpt} ${t('optionsShort')}`;
+    };
+
     listEl.innerHTML = pageItems.map(ex => `
         <div class="saved-exam-item">
             <div style="cursor:pointer; flex:1;" onclick="loadSavedExam('${ex.id}')">
                 <h4>${ex.title}</h4>
-                <p>${ex.course} • ${ex.questionCount} ${t('questionsShort')} (${ex.optionsCount} ${t('optionsShort')}) • ${t('scaleWord')} ${ex.minGrade} - ${ex.maxGrade}</p>
+                <p>${ex.course} • ${ex.questionCount} ${t('questionsShort')} (${getOptionsRangeLabel(ex)}) • ${t('scaleWord')} ${ex.minGrade} - ${ex.maxGrade}</p>
             </div>
             <div style="display:flex; gap:0.35rem;">
                 <button type="button" class="btn-mini" onclick="openSingleExamQrModal('${ex.id}')" title="Enviar solo este examen por QR">
@@ -955,9 +1198,13 @@ function renderSavedExamsList() {
 /* --------------------------------------------------------------------------
    3. GENERADOR DE HOJA DE RESPUESTAS TIPO ICFES (COMPLETA Y SIMPLIFICADA HASTA 6 POR PÁGINA)
    -------------------------------------------------------------------------- */
-function resolveBestOrientation(copiesCount, questionCount, userSelection) {
+function resolveBestOrientation(copiesCount, questionCount, userSelection, maxOptions = 4) {
     if (userSelection === 'portrait' || userSelection === 'landscape') {
         return userSelection;
+    }
+    if (maxOptions >= 6) {
+        if (copiesCount === 1 && questionCount >= 40) return 'landscape';
+        if (copiesCount === 2) return questionCount > 25 ? 'portrait' : 'landscape';
     }
     if (copiesCount === 2) return 'landscape';
     if (copiesCount === 6) return questionCount > 25 ? 'portrait' : 'landscape';
@@ -1000,7 +1247,9 @@ function createQrDataUrl(textData, cellSize = 2) {
 }
 
 function buildSingleSheetHTML(ex, showTeacherKey, isMinimal, copiesCount) {
-    const activeLetters = LETTERS.slice(0, ex.optionsCount);
+    const maxOptions = getMaxOptionsInExam(ex);
+    const isMixed = hasCustomQuestionOptions(ex);
+    const extraCardCls = `${isMixed ? 'has-mixed-options' : ''} ${maxOptions > 5 ? 'has-wide-options' : ''}`.trim();
 
     let numCols = ex.questionCount > 30 ? 3 : 2;
     if (isMinimal) {
@@ -1019,8 +1268,9 @@ function buildSingleSheetHTML(ex, showTeacherKey, isMinimal, copiesCount) {
 
         let rowsHtml = '';
         for (let q = startQ; q <= endQ; q++) {
+            const qLetters = getQuestionLetters(ex, q);
             const correctAns = ex.answers[q];
-            const bubbles = activeLetters.map(letter => {
+            const bubbles = qLetters.map(letter => {
                 const fillClass = (showTeacherKey && correctAns === letter) ? 'teacher-filled' : '';
                 return `<span class="omr-print-bubble ${fillClass}">${letter}</span>`;
             }).join('');
@@ -1037,7 +1287,7 @@ function buildSingleSheetHTML(ex, showTeacherKey, isMinimal, copiesCount) {
 
     if (isMinimal) {
         return `
-            <div class="icfes-sheet-card minimal-card" style="color:#000; font-weight:800;">
+            <div class="icfes-sheet-card minimal-card ${extraCardCls}" style="color:#000; font-weight:800;">
                 <div class="fiducial-mark tl" style="background:#000;"></div>
                 <div class="fiducial-mark tr" style="background:#000;"></div>
                 <div class="fiducial-mark bl" style="background:#000;"></div>
@@ -1063,7 +1313,7 @@ function buildSingleSheetHTML(ex, showTeacherKey, isMinimal, copiesCount) {
     }
 
     return `
-        <div class="icfes-sheet-card">
+        <div class="icfes-sheet-card ${extraCardCls}">
             <div class="fiducial-mark tl"></div>
             <div class="fiducial-mark tr"></div>
             <div class="fiducial-mark bl"></div>
@@ -1108,6 +1358,71 @@ function buildSingleSheetHTML(ex, showTeacherKey, isMinimal, copiesCount) {
     `;
 }
 
+function updateSheetLegibilityAlert(ex, copiesCount, paperSize, finalOrientation, isMinimal) {
+    const alertEl = document.getElementById('sheetLegibilityAlert');
+    if (!alertEl || !ex) return;
+
+    const maxOptions = getMaxOptionsInExam(ex);
+    if (maxOptions <= 5) {
+        alertEl.classList.add('hidden');
+        alertEl.className = 'sheet-legibility-alert hidden no-print';
+        alertEl.innerHTML = '';
+        return;
+    }
+
+    const basePortraitW = 2160;
+    const basePortraitH = paperSize === 'legal' ? 3300 : 2790;
+    const pageW = finalOrientation === 'landscape' ? basePortraitH : basePortraitW;
+    const pageH = finalOrientation === 'landscape' ? basePortraitW : basePortraitH;
+
+    let cols = 1, rows = 1;
+    if (copiesCount === 2) {
+        if (finalOrientation === 'landscape') { cols = 2; rows = 1; }
+        else { cols = 1; rows = 2; }
+    } else if (copiesCount === 4) {
+        cols = 2; rows = 2;
+    } else if (copiesCount === 6) {
+        if (finalOrientation === 'landscape') { cols = 3; rows = 2; }
+        else { cols = 2; rows = 3; }
+    }
+
+    const pad = 42;
+    const gap = 32;
+    const cellW = Math.floor((pageW - pad * 2 - (cols - 1) * gap) / cols);
+    const cellH = Math.floor((pageH - pad * 2 - (rows - 1) * gap) / rows);
+
+    const geom = getOMRBubbleGeometry(ex, cellW, cellH, isMinimal);
+    const diameterMm = ((geom.bubbleRadius || 12) * 2) / 10;
+    const isEn = appState.lang === 'en';
+    const lastLetter = LETTERS[maxOptions - 1] || 'H';
+
+    if (diameterMm >= 3.4) {
+        alertEl.classList.add('hidden');
+        alertEl.className = 'sheet-legibility-alert hidden no-print';
+        alertEl.innerHTML = '';
+        return;
+    }
+
+    if (diameterMm >= 2.7) {
+        alertEl.className = 'sheet-legibility-alert is-warn no-print';
+        alertEl.innerHTML = `
+            <i class="fa-solid fa-circle-info"></i>
+            <span>${isEn
+                ? `Tight bubble size (~${diameterMm.toFixed(1)} mm with A–${lastLetter}). For easier filling and OMR scanning, Landscape or fewer copies per page is recommended.`
+                : `Tamaño de burbuja ajustado (~${diameterMm.toFixed(1)} mm con opciones A–${lastLetter}). Para mejor llenado y lectura OMR, se recomienda orientación Horizontal o menos hojas por página.`}</span>
+        `;
+        return;
+    }
+
+    alertEl.className = 'sheet-legibility-alert is-danger no-print';
+    alertEl.innerHTML = `
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <span>${isEn
+            ? `OMR legibility not guaranteed (~${diameterMm.toFixed(1)} mm per bubble with A–${lastLetter} at ${copiesCount}x). You can still generate it at your own discretion, or switch to 1x/2x (Landscape for 40+ questions).`
+            : `Legibilidad OMR no garantizada (~${diameterMm.toFixed(1)} mm por burbuja con A–${lastLetter} en ${copiesCount} por hoja). Puedes generarla bajo tu criterio o cambiar a 1x/2x (Horizontal para 40+ preguntas).`}</span>
+    `;
+}
+
 async function renderPrintableSheets() {
     const ex = appState.activeExam;
     const container = document.getElementById('printableAreaContainer');
@@ -1120,7 +1435,8 @@ async function renderPrintableSheets() {
     const orientChoice = document.getElementById('sheetOrientationSelect')?.value || 'auto';
 
     const isMinimal = styleMode === 'minimal' || copiesCount >= 6;
-    const finalOrientation = resolveBestOrientation(copiesCount, ex.questionCount, orientChoice);
+    const maxOptions = getMaxOptionsInExam(ex);
+    const finalOrientation = resolveBestOrientation(copiesCount, ex.questionCount, orientChoice, maxOptions);
 
     const cssSizeName = paperSize === 'legal' ? 'legal' : 'letter';
     const pageStyleEl = document.getElementById('dynamicPrintPageStyle');
@@ -1131,13 +1447,14 @@ async function renderPrintableSheets() {
     container.className = 'printable-area-container';
     container.dataset.paperSize = paperSize;
     if (copiesCount === 1) {
-        container.classList.add('grid-1');
+        container.classList.add(finalOrientation === 'landscape' ? 'grid-1-landscape' : 'grid-1');
     } else {
         container.classList.add(`grid-${copiesCount}-${finalOrientation}`);
     }
 
     const singleCardHtml = buildSingleSheetHTML(ex, showKey, isMinimal, copiesCount);
     container.innerHTML = Array.from({ length: copiesCount }, () => singleCardHtml).join('');
+    updateSheetLegibilityAlert(ex, copiesCount, paperSize, finalOrientation, isMinimal);
 }
 
 function getCleanExamFileName(ex, prefix = '') {
@@ -1155,7 +1472,7 @@ function getCleanExamFileName(ex, prefix = '') {
  */
 function getOMRBubbleGeometry(ex, width = 700, height = 920, isMinimal = false) {
     const s = Math.min(width / 560, height / 720);
-    const activeLetters = LETTERS.slice(0, ex.optionsCount);
+    const maxOptions = getMaxOptionsInExam(ex);
     const numCols = isMinimal
         ? (ex.questionCount > 20 ? 3 : 2)
         : (ex.questionCount > 30 ? 3 : 2);
@@ -1177,7 +1494,7 @@ function getOMRBubbleGeometry(ex, width = 700, height = 920, isMinimal = false) 
     const bubbleAreaW = Math.max(40, colWidth - labelOffset - Math.round(8 * s));
     const baseSpacing = Math.min(
         Math.round((isMinimal ? 28 : 34) * s),
-        bubbleAreaW / activeLetters.length
+        bubbleAreaW / maxOptions
     );
     const bubbleSpacing = baseSpacing * widthFactor;
 
@@ -1203,15 +1520,16 @@ function getOMRBubbleGeometry(ex, width = 700, height = 920, isMinimal = false) 
             coords[q] = {};
 
             const bubblesStartX = Math.round(colLeft + labelOffset + bubbleRadius);
+            const qLetters = getQuestionLetters(ex, q);
 
-            activeLetters.forEach((letter, lIdx) => {
+            qLetters.forEach((letter, lIdx) => {
                 const cx = Math.round(bubblesStartX + lIdx * bubbleSpacing);
                 coords[q][letter] = { x: cx, y: cy, r: bubbleRadius };
             });
         }
     }
 
-    return { coords, numCols, perCol, marginX, startY, colWidth, colGap, rowHeight, isMinimal, scale: s };
+    return { coords, numCols, perCol, marginX, startY, colWidth, colGap, rowHeight, bubbleRadius, isMinimal, scale: s };
 }
 
 function drawQrVectorOnCanvas(ctx, textData, x, y, size) {
@@ -1446,7 +1764,6 @@ function drawOMRSheetRegion(ctx, ex, offsetX, offsetY, W, H, simulatedAnswers = 
         }
     }
 
-    const activeLetters = LETTERS.slice(0, ex.optionsCount);
     const colBoxH = Math.round(geom.perCol * geom.rowHeight + 10 * s);
 
     for (let c = 0; c < geom.numCols; c++) {
@@ -1457,6 +1774,7 @@ function drawOMRSheetRegion(ctx, ex, offsetX, offsetY, W, H, simulatedAnswers = 
     }
 
     for (let q = 1; q <= ex.questionCount; q++) {
+        const qLetters = getQuestionLetters(ex, q);
         const firstBubble = geom.coords[q]['A'];
         ctx.fillStyle = '#000000';
         ctx.font = `900 ${Math.max(9.5, Math.round((isMinimal ? 13 : 12) * s))}px "JetBrains Mono", monospace`;
@@ -1464,7 +1782,7 @@ function drawOMRSheetRegion(ctx, ex, offsetX, offsetY, W, H, simulatedAnswers = 
         ctx.textBaseline = 'middle';
         ctx.fillText(String(q).padStart(2, '0'), firstBubble.x - firstBubble.r - Math.round(8 * s), firstBubble.y);
 
-        activeLetters.forEach(letter => {
+        qLetters.forEach(letter => {
             const b = geom.coords[q][letter];
             const isFilled = simulatedAnswers && simulatedAnswers[q] === letter;
 
@@ -1593,7 +1911,7 @@ function buildHighResSheetPageCanvas() {
     const orientChoice = document.getElementById('sheetOrientationSelect')?.value || 'auto';
 
     const isMinimal = styleMode === 'minimal' || copiesCount >= 6;
-    const finalOrientation = resolveBestOrientation(copiesCount, ex.questionCount, orientChoice);
+    const finalOrientation = resolveBestOrientation(copiesCount, ex.questionCount, orientChoice, getMaxOptionsInExam(ex));
 
     // Resolución 300 DPI real sin deformación (Carta: 216x279mm, Oficio: 216x330mm)
     const basePortraitW = 2160;
@@ -1729,12 +2047,16 @@ function drawReferenceSheetOnScannerCanvas(withSimulatedStudent = false) {
 
     const styleMode = document.getElementById('sheetStyleModeSelect')?.value || 'full';
     const isMinimal = styleMode === 'minimal';
+    const isAutoLandscape = getMaxOptionsInExam(ex) >= 6 && ex.questionCount >= 40;
+
+    canvas.width = isAutoLandscape ? 920 : 700;
+    canvas.height = isAutoLandscape ? 700 : 920;
 
     let simAnswers = null;
     if (withSimulatedStudent) {
         simAnswers = {};
-        const allowed = LETTERS.slice(0, ex.optionsCount);
         for (let q = 1; q <= ex.questionCount; q++) {
+            const allowed = getQuestionLetters(ex, q);
             simAnswers[q] = Math.random() < 0.8
                 ? ex.answers[q]
                 : allowed[Math.floor(Math.random() * allowed.length)];
@@ -2369,13 +2691,13 @@ function measureSheetFormatConfidence(warpedCanvas, ex, isMinimal) {
     const H = warpedCanvas.height;
     const pixels = ctx.getImageData(0, 0, W, H).data;
     const geom = getOMRBubbleGeometry(ex, W, H, isMinimal);
-    const activeLetters = LETTERS.slice(0, ex.optionsCount);
 
     let ringDarknessSum = 0;
     let ringSamples = 0;
 
     for (let q = 1; q <= ex.questionCount; q++) {
-        activeLetters.forEach(letter => {
+        const qLetters = getQuestionLetters(ex, q);
+        qLetters.forEach(letter => {
             const { x, y, r } = geom.coords[q][letter];
             // Muestrear el borde circular de cada burbuja (donde siempre hay tinta impresa del círculo)
             for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 4) {
@@ -2818,17 +3140,17 @@ function runOMRPixelAnalysis() {
     const pixels = imgData.data;
 
     const geom = getOMRBubbleGeometry(ex, canvas.width, canvas.height, isMinimal);
-    const activeLetters = LETTERS.slice(0, ex.optionsCount);
     const sensitivityRatio = appState.scanner.threshold / 100;
 
     const detected = {};
 
     for (let q = 1; q <= ex.questionCount; q++) {
+        const qLetters = getQuestionLetters(ex, q);
         const darknessByLetter = {};
         let minDark = 1;
         let maxDark = 0;
 
-        activeLetters.forEach(letter => {
+        qLetters.forEach(letter => {
             const { x, y, r } = geom.coords[q][letter];
             let lumaSum = 0;
             let totalSampled = 0;
@@ -2856,7 +3178,7 @@ function runOMRPixelAnalysis() {
 
         // Una burbuja rellenada destaca claramente sobre las burbujas vacías de esa misma fila
         const relativeDeltaCutoff = Math.max(0.06, sensitivityRatio * 0.32);
-        const markedLetters = activeLetters.filter(
+        const markedLetters = qLetters.filter(
             l => (darknessByLetter[l] - minDark) >= relativeDeltaCutoff && darknessByLetter[l] >= minDark * 1.18
         );
 
@@ -2972,23 +3294,27 @@ function renderScannedAuditList() {
     const listEl = document.getElementById('scannedAuditList');
     if (!listEl || !ex) return;
 
-    const activeLetters = LETTERS.slice(0, ex.optionsCount);
+    const maxOpt = getMaxOptionsInExam(ex);
+    listEl.classList.toggle('has-wide-options', maxOpt > 5);
+
     let html = '';
 
     for (let q = 1; q <= ex.questionCount; q++) {
+        const qLetters = getQuestionLetters(ex, q);
+        const isWide = qLetters.length > 5;
         const studentAns = appState.scanner.detectedAnswers[q] || 'BLANK';
         const correctAns = ex.answers[q];
         const statusCls = studentAns === correctAns
             ? 'is-correct'
             : ((studentAns === 'BLANK' || studentAns === 'DOUBLE') ? 'is-blank' : 'is-wrong');
 
-        const miniBubbles = activeLetters.map(l => {
+        const miniBubbles = qLetters.map(l => {
             const isMarked = studentAns === l ? 'selected' : '';
             return `<button type="button" class="bubble-btn ${isMarked}" style="width:22px;height:22px;font-size:0.65rem;" onclick="overrideScannedQuestion(${q}, '${l}')">${l}</button>`;
         }).join('');
 
         html += `
-            <div class="audit-item ${statusCls}">
+            <div class="audit-item ${statusCls} ${isWide ? 'is-wide-options' : ''}">
                 <span class="font-mono"><strong>${String(q).padStart(2, '0')}</strong> (${t('auditKeyLabel')}: ${correctAns})</span>
                 <div class="key-bubbles-group">${miniBubbles}</div>
             </div>
@@ -3836,11 +4162,14 @@ function buildDirectQrDataParam() {
     const compactExams = targetExams.map(ex => {
         let ansStr = '';
         for (let i = 1; i <= ex.questionCount; i++) ansStr += (ex.answers[i] || 'A');
-        return [
+        const row = [
             ex.id, ex.title, ex.course, ex.questionCount,
             ex.optionsCount, ex.maxGrade, ex.minGrade, ansStr,
             ex.updatedAt || new Date().toISOString().slice(0, 10)
         ];
+        const qOptStr = encodeQuestionOptionsCompact(ex);
+        if (qOptStr) row.push(qOptStr);
+        return row;
     });
     const jsonStr = JSON.stringify({ v: 1, e: compactExams });
     return btoa(unescape(encodeURIComponent(jsonStr)))
@@ -3855,20 +4184,23 @@ function decodeDirectQrDataParam(b64Param) {
     const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
     if (parsed && parsed.v === 1 && Array.isArray(parsed.e)) {
         const restoredExams = parsed.e.map(arr => {
-            const [id, title, course, qCount, optCount, maxG, minG, ansStr, updatedAt] = arr;
+            const [id, title, course, qCount, optCount, maxG, minG, ansStr, updatedAt, qOptStr] = arr;
             const answers = {};
             for (let i = 0; i < qCount; i++) answers[i + 1] = ansStr[i] || 'A';
-            return {
+            const restored = {
                 id: id || ('exam_' + Date.now()),
                 title: title || 'Examen QR',
                 course: course || 'General',
                 questionCount: Number(qCount) || 20,
-                optionsCount: Number(optCount) || 4,
+                optionsCount: clampOptionsCount(optCount, 4),
                 maxGrade: Number(maxG) ?? 10,
                 minGrade: Number(minG) ?? 0,
                 answers,
                 updatedAt: updatedAt || new Date().toISOString().slice(0, 10)
             };
+            const decodedQOpts = decodeQuestionOptionsCompact(qOptStr);
+            if (decodedQOpts) restored.questionOptions = decodedQOpts;
+            return restored;
         });
         return { exams: restoredExams, results: [] };
     }
@@ -4131,12 +4463,14 @@ function buildCompactSingleExamQrParam(examId) {
     if (!ex) return '';
     let ansStr = '';
     for (let i = 1; i <= ex.questionCount; i++) ansStr += (ex.answers[i] || 'A');
-    const compactOne = [[
+    const row = [
         ex.id, ex.title, ex.course, ex.questionCount,
         ex.optionsCount, ex.maxGrade, ex.minGrade, ansStr,
         ex.updatedAt || new Date().toISOString().slice(0, 10)
-    ]];
-    const jsonStr = JSON.stringify({ v: 1, scope: 'single_exam', e: compactOne });
+    ];
+    const qOptStr = encodeQuestionOptionsCompact(ex);
+    if (qOptStr) row.push(qOptStr);
+    const jsonStr = JSON.stringify({ v: 1, scope: 'single_exam', e: [row] });
     return btoa(unescape(encodeURIComponent(jsonStr)))
         .replace(/\+/g, '-')
         .replace(/\//g, '_')
@@ -4582,6 +4916,12 @@ function applyTranslations() {
 
     setText('uiBtnRandomKey', t('btnRandomKey'));
     setText('uiBtnApplyPattern', t('btnApplyPattern'));
+    setText('uiBtnBlockOptions', t('btnBlockOptions'));
+    setText('uiLabelBlockFrom', t('labelBlockFrom'));
+    setText('uiLabelBlockTo', t('labelBlockTo'));
+    setText('uiLabelBlockOpts', t('labelBlockOpts'));
+    setText('uiBtnApplyBlock', t('btnApplyBlock'));
+    renderCustomBlocksSummary();
     setText('uiSheetPreviewTitle', t('sheetPreviewTitle'));
     setText('uiSheetPreviewSub', t('sheetPreviewSub'));
     setText('uiLabelShowKeySheet', t('labelShowKeySheet'));
@@ -4729,6 +5069,9 @@ Object.assign(window, {
     setQuestionAnswerKey,
     fillRandomKey,
     applyQuickKeyString,
+    toggleBlockOptionsPanel,
+    applyBlockOptionsRange,
+    resetAllQuestionOptions,
     loadSavedExam,
     deleteSavedExam,
     exportAllDataJSON,
