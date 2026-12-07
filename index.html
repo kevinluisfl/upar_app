@@ -130,6 +130,12 @@
                         <i id="suiteFsIcon" class="fa-solid fa-expand text-indigo"></i>
                         <span class="only-mobile-label" id="uiMobileFsText">Pantalla</span>
                     </button>
+                    
+                    <!-- Alternar Navegación Móvil (Flotante vs Barra Inferior) -->
+                    <button type="button" id="btnToggleMobileNavMode" class="btn-suite-util only-mobile-nav-switch" onclick="toggleMobileNavMode(); closeMobileActionsMenu();" title="Cambiar estilo de menú en móvil">
+                        <i id="mobileNavModeIcon" class="fa-solid fa-bars text-indigo"></i>
+                        <span class="only-mobile-label" id="uiMobileNavModeText">Barra Inferior</span>
+                    </button>
                 </div>
             </div>
 
@@ -386,6 +392,39 @@
                 </button>
             </div>
         </div>
+    </div>
+
+    <!-- ==================== BOTÓN FLOTANTE RADIAL PARA MÓVIL ==================== -->
+    <div id="suiteRadialDock" class="suite-radial-dock" aria-label="Navegación rápida de aplicaciones">
+        <!-- Velo de fondo al desplegar -->
+        <div id="suiteRadialBackdrop" class="suite-radial-backdrop"></div>
+
+        <!-- Píldora flotante que indica qué app estás señalando al deslizar -->
+        <div id="suiteRadialTooltip" class="suite-radial-tooltip" aria-live="polite">Inicio</div>
+
+        <!-- Los 5 nodos radiales en abanico (90° a 180°) -->
+        <div class="suite-radial-items" id="suiteRadialItems">
+            <button type="button" class="suite-radial-item active" data-app="dashboard" data-angle="90" style="--rx: 0px; --ry: -102px;" title="Inicio">
+                <i class="fa-solid fa-table-columns"></i>
+            </button>
+            <button type="button" class="suite-radial-item" data-app="upartrivia" data-angle="112.5" style="--rx: -39px; --ry: -94px;" title="UparTrivia">
+                <i class="fa-solid fa-brain"></i>
+            </button>
+            <button type="button" class="suite-radial-item" data-app="uparpuzzle" data-angle="135" style="--rx: -72px; --ry: -72px;" title="UparPuzzle">
+                <i class="fa-solid fa-puzzle-piece"></i>
+            </button>
+            <button type="button" class="suite-radial-item" data-app="upargrade" data-angle="157.5" style="--rx: -94px; --ry: -39px;" title="UparGrade">
+                <i class="fa-solid fa-qrcode"></i>
+            </button>
+            <button type="button" class="suite-radial-item" data-app="uparwheel" data-angle="180" style="--rx: -102px; --ry: 0px;" title="UparWheel">
+                <i class="fa-solid fa-dharmachakra"></i>
+            </button>
+        </div>
+
+        <!-- Botón principal traslúcido -->
+        <button type="button" id="suiteRadialTrigger" class="suite-radial-trigger" aria-expanded="false" title="Menú de aplicaciones">
+            <i id="suiteRadialTriggerIcon" class="fa-solid fa-table-columns"></i>
+        </button>
     </div>
 
     <!-- Pie de Página del Dashboard (Siempre al final real del documento, nunca flotando sobre las cards) -->

@@ -8,6 +8,7 @@ const SUITE_KEYS = {
     THEME: 'uparapp_suite_theme',
     LANG: 'uparapp_suite_lang',
     ACTIVE_APP: 'uparapp_suite_active_app',
+    MOBILE_NAV_MODE: 'uparapp_suite_mobile_nav_mode',
     CHILD_THEMES: ['uparpuzzle_theme', 'ruleta_theme', 'upartrivia_theme', 'upargrade_theme'],
     CHILD_LANGS: ['uparpuzzle_lang', 'ruleta_lang', 'upartrivia_lang', 'upargrade_lang']
 };
@@ -76,6 +77,10 @@ const SUITE_I18N = {
         mobileThemeText: 'Tema',
         mobileBackupText: 'Respaldo',
         mobileFsText: 'Pantalla',
+        mobileNavToBottom: 'Barra Inferior',
+        mobileNavToRadial: 'Botón Flotante',
+        toastNavBottom: 'Menú móvil cambiado a barra fija inferior',
+        toastNavRadial: 'Menú móvil cambiado a botón flotante radial',
         btnMasterBackup: 'Respaldo',
         heroKicker: '<i class="fa-solid fa-wand-magic-sparkles"></i> UparSoft Educación Digital',
         heroTitle: 'Bienvenido a UparApp Studio',
@@ -123,6 +128,10 @@ const SUITE_I18N = {
         mobileThemeText: 'Theme',
         mobileBackupText: 'Backup',
         mobileFsText: 'Fullscreen',
+        mobileNavToBottom: 'Bottom Bar',
+        mobileNavToRadial: 'Floating Button',
+        toastNavBottom: 'Mobile menu switched to fixed bottom bar',
+        toastNavRadial: 'Mobile menu switched to floating radial button',
         heroKicker: '<i class="fa-solid fa-wand-magic-sparkles"></i> UparSoft Digital Education',
         heroTitle: 'Welcome to UparApp Studio',
         heroDesc: 'Pick any of the 4 interactive teaching tools below. All your saved data, visual themes, and language preferences are automatically synced in one place.',
@@ -164,7 +173,8 @@ const SUITE_I18N = {
 let suiteState = {
     activeApp: 'dashboard',
     theme: localStorage.getItem(SUITE_KEYS.THEME) || localStorage.getItem('uparpuzzle_theme') || 'light',
-    lang: localStorage.getItem(SUITE_KEYS.LANG) || localStorage.getItem('uparpuzzle_lang') || 'es'
+    lang: localStorage.getItem(SUITE_KEYS.LANG) || localStorage.getItem('uparpuzzle_lang') || 'es',
+    mobileNavMode: localStorage.getItem(SUITE_KEYS.MOBILE_NAV_MODE) || 'radial'
 };
 
 function st(key) {
@@ -225,6 +235,7 @@ function openSuiteApp(appKey) {
     localStorage.setItem(SUITE_KEYS.ACTIVE_APP, appKey);
     persistThemeAndLangToStorage();
     updateTopBarBrandIdentity();
+    syncRadialDockState(appKey);
 
     document.querySelectorAll('.suite-nav-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.app === appKey);
@@ -488,6 +499,7 @@ function applySuiteLanguage() {
     setTxt('uiMobileBackupText', st('mobileBackupText'));
     setTxt('uiMobileFsText', st('mobileFsText'));
     setTxt('uiInstallMaster', st('installMaster'));
+    updateMobileNavModeUI();
 
     refreshDashboardMetrics();
     syncAllLoadedIframes();
@@ -747,8 +759,262 @@ function initSuiteWelcomeDropZone() {
     });
 }
 
+/* --------------------------------------------------------------------------
+7. NAVEGACIÓN MÓVIL HÍBRIDA (BOTÓN FLOTANTE RADIAL + BARRA INFERIOR FIJA)
+   -------------------------------------------------------------------------- */
+const RADIAL_APP_ICONS = {
+    dashboard: 'fa-solid fa-table-columns',
+    upartrivia: 'fa-solid fa-brain',
+    uparpuzzle: 'fa-solid fa-puzzle-piece',
+    upargrade: 'fa-solid fa-qrcode',
+    uparwheel: 'fa-solid fa-dharmachakra'
+};
+
+function getRadialAppLabel(appKey) {
+    if (appKey === 'dashboard') return st('navHome');
+    const labels = {
+        upartrivia: 'UparTrivia',
+        uparpuzzle: 'UparPuzzle',
+        upargrade: 'UparGrade',
+        uparwheel: 'UparWheel'
+    };
+    return labels[appKey] || appKey;
+}
+
+function updateMobileNavModeUI() {
+    const isBottom = suiteState.mobileNavMode === 'bottom';
+    const textEl = document.getElementById('uiMobileNavModeText');
+    const iconEl = document.getElementById('mobileNavModeIcon');
+
+    if (textEl) {
+        textEl.textContent = isBottom ? st('mobileNavToRadial') : st('mobileNavToBottom');
+    }
+    if (iconEl) {
+        iconEl.className = isBottom
+            ? 'fa-solid fa-circle-dot text-indigo'
+            : 'fa-solid fa-bars text-indigo';
+    }
+
+    const dashItem = document.querySelector('.suite-radial-item[data-app="dashboard"]');
+    if (dashItem) dashItem.title = st('navHome');
+}
+
+function applyMobileNavMode() {
+    const isBottom = suiteState.mobileNavMode === 'bottom';
+    document.body.classList.toggle('mobile-nav-bottom', isBottom);
+    localStorage.setItem(SUITE_KEYS.MOBILE_NAV_MODE, suiteState.mobileNavMode);
+    if (isBottom) closeSuiteRadialMenu();
+    updateMobileNavModeUI();
+}
+
+function toggleMobileNavMode() {
+    suiteState.mobileNavMode = suiteState.mobileNavMode === 'bottom' ? 'radial' : 'bottom';
+    applyMobileNavMode();
+    showSuiteToast(
+        suiteState.mobileNavMode === 'bottom' ? st('toastNavBottom') : st('toastNavRadial'),
+        suiteState.mobileNavMode === 'bottom' ? 'fa-bars' : 'fa-circle-dot'
+    );
+}
+
+function syncRadialDockState(appKey) {
+    const dock = document.getElementById('suiteRadialDock');
+    const triggerIcon = document.getElementById('suiteRadialTriggerIcon');
+    if (!dock) return;
+
+    dock.dataset.activeApp = appKey;
+    if (triggerIcon) {
+        triggerIcon.className = RADIAL_APP_ICONS[appKey] || RADIAL_APP_ICONS.dashboard;
+    }
+
+    dock.querySelectorAll('.suite-radial-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.app === appKey);
+    });
+}
+
+function openSuiteRadialMenu() {
+    const dock = document.getElementById('suiteRadialDock');
+    const trigger = document.getElementById('suiteRadialTrigger');
+    if (!dock) return;
+    dock.classList.add('open');
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+}
+
+function closeSuiteRadialMenu() {
+    const dock = document.getElementById('suiteRadialDock');
+    const trigger = document.getElementById('suiteRadialTrigger');
+    const tooltip = document.getElementById('suiteRadialTooltip');
+    if (!dock) return;
+
+    dock.classList.remove('open');
+    document.body.classList.remove('is-radial-dragging');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    if (tooltip) tooltip.classList.remove('visible');
+    dock.querySelectorAll('.suite-radial-item.is-hovered').forEach(el => el.classList.remove('is-hovered'));
+}
+
+function initSuiteRadialNav() {
+    const dock = document.getElementById('suiteRadialDock');
+    const trigger = document.getElementById('suiteRadialTrigger');
+    const backdrop = document.getElementById('suiteRadialBackdrop');
+    const tooltip = document.getElementById('suiteRadialTooltip');
+    if (!dock || !trigger) return;
+
+    const items = Array.from(dock.querySelectorAll('.suite-radial-item'));
+    let isPointerDown = false;
+    let wasOpenOnDown = false;
+    let hasDragged = false;
+    let openedByHold = false;
+    let holdTimer = null;
+    let activePointerId = null;
+    let hoveredApp = null;
+    let startX = 0;
+    let startY = 0;
+
+    function setHoveredItem(appKey) {
+        hoveredApp = appKey;
+        items.forEach(item => {
+            item.classList.toggle('is-hovered', Boolean(appKey) && item.dataset.app === appKey);
+        });
+        if (tooltip) {
+            if (appKey) {
+                tooltip.textContent = getRadialAppLabel(appKey);
+                tooltip.classList.add('visible');
+            } else {
+                tooltip.classList.remove('visible');
+            }
+        }
+    }
+
+    function pickAppByPointer(clientX, clientY) {
+        const rect = trigger.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 28) {
+            setHoveredItem(null);
+            return;
+        }
+
+        let deg = Math.atan2(-dy, dx) * (180 / Math.PI);
+        if (deg < -90) deg += 360;
+
+        if (deg < 60 || deg > 210) {
+            setHoveredItem(null);
+            return;
+        }
+
+        let closestItem = null;
+        let minDiff = Infinity;
+        items.forEach(item => {
+            const targetAngle = parseFloat(item.dataset.angle);
+            const diff = Math.abs(targetAngle - deg);
+            if (diff < minDiff) {
+                minDiff = diff;
+                closestItem = item;
+            }
+        });
+
+        setHoveredItem(closestItem ? closestItem.dataset.app : null);
+    }
+
+    trigger.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        isPointerDown = true;
+        wasOpenOnDown = dock.classList.contains('open');
+        hasDragged = false;
+        openedByHold = false;
+        hoveredApp = null;
+        activePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+
+        try { trigger.setPointerCapture(e.pointerId); } catch (_) {}
+
+        clearTimeout(holdTimer);
+        // Solo abre por mantener presionado si el abanico estaba cerrado
+        if (!wasOpenOnDown) {
+            holdTimer = setTimeout(() => {
+                if (!isPointerDown) return;
+                openedByHold = true;
+                document.body.classList.add('is-radial-dragging');
+                openSuiteRadialMenu();
+            }, 180);
+        }
+    });
+
+    trigger.addEventListener('pointermove', (e) => {
+        if (!isPointerDown || e.pointerId !== activePointerId) return;
+        const moveDist = Math.hypot(e.clientX - startX, e.clientY - startY);
+
+        if (moveDist > 14 && !hasDragged) {
+            hasDragged = true;
+            clearTimeout(holdTimer);
+            document.body.classList.add('is-radial-dragging');
+            openSuiteRadialMenu();
+        }
+
+        if (hasDragged || openedByHold) {
+            pickAppByPointer(e.clientX, e.clientY);
+        }
+    });
+
+    function finishPointerGesture(e) {
+        if (!isPointerDown || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+        isPointerDown = false;
+        clearTimeout(holdTimer);
+        document.body.classList.remove('is-radial-dragging');
+
+        try { trigger.releasePointerCapture(activePointerId); } catch (_) {}
+        activePointerId = null;
+
+        if (hasDragged) {
+            const chosen = hoveredApp;
+            setHoveredItem(null);
+            closeSuiteRadialMenu();
+            if (chosen) openSuiteApp(chosen);
+            return;
+        }
+
+        // Si ya estaba abierto y se dio clic/tap sin arrastrar, siempre cierra
+        if (wasOpenOnDown) {
+            closeSuiteRadialMenu();
+            return;
+        }
+
+        // Si estaba cerrado y fue clic/tap rápido (o mantener sin arrastrar), queda abierto
+        if (!openedByHold) {
+            openSuiteRadialMenu();
+        }
+    }
+
+    trigger.addEventListener('pointerup', finishPointerGesture);
+    trigger.addEventListener('pointercancel', finishPointerGesture);
+
+    // Selección por tap cuando el abanico está abierto
+    items.forEach(item => {
+        item.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const targetApp = item.dataset.app;
+            closeSuiteRadialMenu();
+            if (targetApp) openSuiteApp(targetApp);
+        });
+    });
+
+    if (backdrop) {
+        backdrop.addEventListener('click', closeSuiteRadialMenu);
+    }
+
+    window.addEventListener('blur', closeSuiteRadialMenu);
+}
+
 window.addEventListener('DOMContentLoaded', () => {
-    // checkIncomingSuiteQrParams();
+    applyMobileNavMode();
+    syncRadialDockState(suiteState.activeApp);
+    initSuiteRadialNav();
     initSuiteWelcomeDropZone();
 });
-

@@ -876,12 +876,6 @@ body {
     }
 }
 
-/* @media (min-width: 761px) {
-    .mobile-more-toggle {
-        display: none !important;
-    }
-} */
-
 .suite-qr-hub-card {
     max-width: 500px;
     width: 95%;
@@ -1068,4 +1062,320 @@ body {
     outline-offset: -2px;
     background: var(--accent-soft) !important;
     transition: background 0.15s ease, outline-color 0.15s ease;
+}
+
+/* ==========================================================================
+   6. NAVEGACIÓN MÓVIL HÍBRIDA (BOTÓN FLOTANTE RADIAL + BARRA INFERIOR FIJA)
+   ========================================================================== */
+
+/* En escritorio (> 760px) se ocultan el botón radial y el interruptor de modo móvil */
+@media (min-width: 761px) {
+    .suite-radial-dock,
+    .only-mobile-nav-switch {
+        display: none !important;
+    }
+}
+
+@media (max-width: 760px) {
+    /* Ajustar altura real de iframes en móvil (soporte barras dinámicas dvh) */
+    .app-frame-view.suite-view.active {
+        height: calc(100dvh - 58px);
+    }
+
+    /* Subir los toast en móvil para no tapar el botón flotante ni la barra inferior */
+    .suite-toast-container {
+        bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+        right: 1rem;
+        left: 1rem;
+        align-items: center;
+    }
+
+    /* 1. MODO PREDETERMINADO (Botón Flotante Radial): ocultar menú de apps arriba */
+    body:not(.mobile-nav-bottom) #suiteTopNav {
+        display: none !important;
+    }
+
+    body:not(.mobile-nav-bottom) .suite-radial-dock {
+        display: block;
+    }
+
+    /* 2. MODO ALTERNATIVO (Barra Fija Inferior): ocultar radial y fijar #suiteTopNav abajo */
+    body.mobile-nav-bottom .suite-radial-dock {
+        display: none !important;
+    }
+
+    body.mobile-nav-bottom #suiteTopNav {
+        display: flex !important;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 88;
+        width: 100%;
+        height: calc(56px + env(safe-area-inset-bottom, 0px));
+        padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+        background: var(--header-bg);
+        border: none;
+        border-top: 1px solid var(--border);
+        border-radius: 0;
+        box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+        justify-content: space-around;
+        align-items: center;
+        gap: 0.35rem;
+    }
+
+    body.mobile-nav-bottom #suiteTopNav .suite-nav-btn {
+        flex: 1;
+        width: auto;
+        height: 42px;
+        border-radius: 0.65rem;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    body.mobile-nav-bottom #suiteTopNav .suite-nav-btn i {
+        font-size: 1.05rem;
+    }
+
+    /* Descontar la altura de la barra inferior en iframes y dar respiro al footer */
+    body.mobile-nav-bottom .app-frame-view.suite-view.active {
+        height: calc(100dvh - 58px - 56px - env(safe-area-inset-bottom, 0px));
+    }
+
+    body.mobile-nav-bottom #suiteMainFooter {
+        padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* ==================== ESTILOS DEL BOTÓN FLOTANTE RADIAL ==================== */
+    .suite-radial-dock {
+        position: fixed;
+        right: 18px;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        width: 54px;
+        height: 54px;
+        z-index: 95;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+
+    .suite-radial-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.38);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+        z-index: 92;
+    }
+
+    .suite-radial-dock.open .suite-radial-backdrop {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* Evita que el iframe capture el toque mientras deslizas el dedo en la ruleta */
+    body.is-radial-dragging .app-frame-view iframe {
+        pointer-events: none !important;
+    }
+
+    /* Botón disparador mucho más traslúcido en reposo */
+    .suite-radial-trigger {
+        position: relative;
+        z-index: 96;
+        width: 54px;
+        height: 54px;
+        border-radius: 9999px;
+        border: 1.5px solid rgba(255, 255, 255, 0.28);
+        background: rgba(79, 70, 229, 0.22);
+        color: rgba(255, 255, 255, 0.92);
+        opacity: 0.52;
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
+        cursor: pointer;
+        touch-action: none;
+        transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    /* Colores suaves y traslúcidos en reposo según la app activa */
+    .suite-radial-dock[data-active-app="dashboard"] .suite-radial-trigger { background: rgba(79, 70, 229, 0.22); }
+    .suite-radial-dock[data-active-app="upartrivia"] .suite-radial-trigger { background: rgba(245, 158, 11, 0.24); }
+    .suite-radial-dock[data-active-app="uparpuzzle"] .suite-radial-trigger { background: rgba(2, 110, 199, 0.24); }
+    .suite-radial-dock[data-active-app="upargrade"] .suite-radial-trigger { background: rgba(225, 29, 72, 0.24); }
+    .suite-radial-dock[data-active-app="uparwheel"] .suite-radial-trigger { background: rgba(16, 185, 129, 0.24); }
+
+    /* Al abrir o tocar, sube al 100 % de opacidad y color sólido */
+    .suite-radial-dock.open .suite-radial-trigger,
+    .suite-radial-trigger:active {
+        opacity: 1;
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.75);
+        transform: scale(1.06);
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.36);
+    }
+
+    .suite-radial-dock.open[data-active-app="dashboard"] .suite-radial-trigger { background: #4f46e5; }
+    .suite-radial-dock.open[data-active-app="upartrivia"] .suite-radial-trigger { background: #d97706; }
+    .suite-radial-dock.open[data-active-app="uparpuzzle"] .suite-radial-trigger { background: #026ec7; }
+    .suite-radial-dock.open[data-active-app="upargrade"] .suite-radial-trigger { background: #e11d48; }
+    .suite-radial-dock.open[data-active-app="uparwheel"] .suite-radial-trigger { background: #059669; }
+
+    /* Píldora flotante que indica qué app estás señalando */
+    .suite-radial-tooltip {
+        position: absolute;
+        right: 0;
+        bottom: 158px;
+        z-index: 97;
+        padding: 0.38rem 0.85rem;
+        border-radius: 9999px;
+        background: var(--card);
+        color: var(--text);
+        border: 1.5px solid var(--border);
+        font-size: 0.8rem;
+        font-weight: 800;
+        white-space: nowrap;
+        box-shadow: var(--shadow-md);
+        opacity: 0;
+        transform: translateY(6px) scale(0.92);
+        pointer-events: none;
+        transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+
+    .suite-radial-dock.open .suite-radial-tooltip.visible {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+
+    /* Nodos satélite en abanico */
+    .suite-radial-items {
+        position: absolute;
+        inset: 0;
+        z-index: 95;
+        pointer-events: none;
+    }
+
+    .suite-radial-item {
+        position: absolute;
+        left: 4px;
+        top: 4px;
+        width: 46px;
+        height: 46px;
+        border-radius: 9999px;
+        border: 2px solid var(--border);
+        background: var(--card);
+        color: var(--text);
+        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.05rem;
+        cursor: pointer;
+        opacity: 0;
+        transform: translate(0px, 0px) scale(0.35);
+        pointer-events: none;
+        transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.16s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    /* Al abrir por clic, todas las opciones no seleccionadas nacen traslúcidas */
+    .suite-radial-dock.open .suite-radial-item {
+        opacity: 0.55;
+        pointer-events: auto;
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        transform: translate(var(--rx), var(--ry)) scale(0.95);
+    }
+
+    /* Si estás deslizando sobre una opción, incluso la app activa anterior se atenúa */
+    .suite-radial-dock.open .suite-radial-items:has(.is-hovered) .suite-radial-item:not(.is-hovered) {
+        opacity: 0.45;
+        transform: translate(var(--rx), var(--ry)) scale(0.92);
+    }
+
+    /* Color de icono por app en estado no seleccionado */
+    .suite-radial-item[data-app="dashboard"] { color: var(--accent-light); }
+    .suite-radial-item[data-app="upartrivia"] { color: var(--amber); }
+    .suite-radial-item[data-app="uparpuzzle"] { color: var(--blue); }
+    .suite-radial-item[data-app="upargrade"] { color: var(--rose); }
+    .suite-radial-item[data-app="uparwheel"] { color: var(--emerald); }
+
+    /* La app actual destaca al 100 % cuando no estás deslizando sobre otra */
+    .suite-radial-dock.open .suite-radial-item.active {
+        opacity: 1;
+        color: #ffffff;
+        border-color: #ffffff;
+        transform: translate(var(--rx), var(--ry)) scale(1.16);
+    }
+
+    /* Estado señalado al deslizar o al tocar/pasar el cursor: color vivo y halo luminoso */
+    .suite-radial-dock.open .suite-radial-item.is-hovered,
+    .suite-radial-dock.open .suite-radial-item:hover {
+        opacity: 1 !important;
+        color: #ffffff !important;
+        border-color: #ffffff !important;
+        transform: translate(var(--rx), var(--ry)) scale(1.3) !important;
+        z-index: 98;
+    }
+
+    .suite-radial-item[data-app="dashboard"].active,
+    .suite-radial-item[data-app="dashboard"].is-hovered {
+        background: #4f46e5;
+        box-shadow: 0 0 0 5px rgba(79, 70, 229, 0.34), 0 12px 26px rgba(79, 70, 229, 0.5);
+    }
+
+    .suite-radial-item[data-app="upartrivia"].active,
+    .suite-radial-item[data-app="upartrivia"].is-hovered {
+        background: #f59e0b;
+        box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.36), 0 12px 26px rgba(217, 119, 6, 0.52);
+    }
+
+    .suite-radial-item[data-app="uparpuzzle"].active,
+    .suite-radial-item[data-app="uparpuzzle"].is-hovered {
+        background: #0284c7;
+        box-shadow: 0 0 0 5px rgba(2, 132, 199, 0.34), 0 12px 26px rgba(2, 110, 199, 0.52);
+    }
+
+    .suite-radial-item[data-app="upargrade"].active,
+    .suite-radial-item[data-app="upargrade"].is-hovered {
+        background: #e11d48;
+        box-shadow: 0 0 0 5px rgba(225, 29, 72, 0.34), 0 12px 26px rgba(225, 29, 72, 0.52);
+    }
+
+    .suite-radial-item[data-app="uparwheel"].active,
+    .suite-radial-item[data-app="uparwheel"].is-hovered {
+        background: #10b981;
+        box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.34), 0 12px 26px rgba(5, 150, 105, 0.52);
+    }
+    
+    /* Aprovechar el espacio libre en la barra superior mostrando la descripción de la app */
+    .suite-brand {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .suite-brand-text {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    #uiSuiteSubtitle {
+        display: block !important;
+        font-size: 0.66rem;
+        line-height: 1.25;
+        color: var(--text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 100%;
+    }
 }
