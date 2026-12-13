@@ -43,7 +43,7 @@ const I18N = {
         rateNormal: 'Normal (1.0x)',
         rateFast: 'Rápido (1.25x)',
         labelNarrator: 'Voz del navegador',
-        defaultNarrator: 'Predeterminada del sistema',
+        defaultNarrator: 'Automático (Colombia / LatAm)',
         labelAutoRead: 'Leer preguntas en voz alta',
         labelSfx: 'Efectos de sonido (Millonario)',
         testVoicePhrase: 'Bienvenido a UparTrivia Studio, edición Quién quiere ser Sabio.',
@@ -249,7 +249,7 @@ const I18N = {
         rateNormal: 'Normal (1.0x)',
         rateFast: 'Fast (1.25x)',
         labelNarrator: 'Browser voice',
-        defaultNarrator: 'System default',
+        defaultNarrator: 'Automatic (Natural EN-US)',
         labelAutoRead: 'Read questions aloud',
         labelSfx: 'Sound effects (Millionaire)',
         testVoicePhrase: 'Welcome to UparTrivia Studio, Who Wants to Be a Genius edition.', 
@@ -549,10 +549,13 @@ let appState = {
     csvTemplateSep: ';',
     savedMaxScoreReference: 50000,
     audio: {
-        rate: 1.0,
-        voiceURI: 'default',
-        autoRead: false,
-        sfx: true
+        rate: parseFloat(localStorage.getItem('upartrivia_voice_rate')) || 1.0,
+        voiceURIByLang: {
+            es: localStorage.getItem('upartrivia_voice_uri_es') || 'default',
+            en: localStorage.getItem('upartrivia_voice_uri_en') || 'default'
+        },
+        autoRead: localStorage.getItem('upartrivia_auto_read') === 'true',
+        sfx: localStorage.getItem('upartrivia_sfx') !== 'false'
     },
     game: {
         active: false,
@@ -706,21 +709,106 @@ function playSoundEffect(type) {
 }
 
 let browserVoices = [];
+const LATAM_LOCALES = [
+    'es-co', 'es-mx', 'es-us', 'es-419', 'es-ec', 'es-ve', 'es-pe',
+    'es-cl', 'es-ar', 'es-uy', 'es-py', 'es-bo', 'es-cr', 'es-pa',
+    'es-do', 'es-gt', 'es-hn', 'es-ni', 'es-sv', 'es-pr', 'es-cu'
+];
+
+function scoreVoiceForLanguage(voice, targetLang) {
+    const vLang = (voice.lang || '').toLowerCase().replace('_', '-');
+    const vName = (voice.name || '').toLowerCase();
+
+    if (targetLang === 'es') {
+        if (!vLang.startsWith('es')) return -1000;
+
+        let score = 0;
+
+        // 1. Prioridad geográfica: Colombia > México/US/419 > Resto LatAm > Genérico > España (último recurso)
+        if (vLang === 'es-co' || vName.includes('colombia')) {
+            score += 600;
+        } else if (vLang === 'es-mx' || vLang === 'es-us' || vLang === 'es-419') {
+            score += 420;
+        } else if (LATAM_LOCALES.includes(vLang)) {
+            score += 360;
+        } else if (vLang === 'es') {
+            score += 220;
+        } else if (vLang === 'es-es' || vName.includes('spain') || vName.includes('españa')) {
+            score += 40;
+        } else {
+            score += 180;
+        }
+
+        // 2. Prioridad de naturalidad (voces neuronales / online / Google)
+        if (/natural|neural|online|wavenet|premium|enhanced/.test(vName)) score += 160;
+        if (/salom[eé]|gonzalo/.test(vName)) score += 140;
+        if (/dalia|jorge|paloma|paulina|alonso|camila|lupe|andrea|sabina/.test(vName) && vLang !== 'es-es') score += 95;
+        if (vName.includes('google') && vLang !== 'es-es') score += 75;
+
+        // Penalizar voces robóticas o muy marcadas de España si hay alternativas
+        if (vLang === 'es-es' && /helena|pablo|laura|m[oó]nica/.test(vName)) score -= 30;
+
+        return score;
+    }
+
+    // Idioma Inglés ('en')
+    if (!vLang.startsWith('en')) return -1000;
+
+    let score = vLang === 'en-us' ? 450 : 280;
+    if (/natural|neural|online|wavenet|premium|enhanced/.test(vName)) score += 160;
+    if (/aria|jenny|guy|samantha|ava|andrew|google us english/.test(vName)) score += 100;
+    if (vName.includes('google')) score += 70;
+
+    return score;
+}
+
+function getBestVoiceForLang(lang) {
+    if (!('speechSynthesis' in window)) return null;
+    if (!browserVoices.length) {
+        browserVoices = window.speechSynthesis.getVoices();
+    }
+
+    const candidates = browserVoices
+        .map(voice => ({ voice, score: scoreVoiceForLanguage(voice, lang) }))
+        .filter(item => item.score > 0)
+        .sort((a, b) => b.score - a.score);
+
+    return candidates.length ? candidates[0].voice : null;
+}
+
 function loadVoices() {
     if (!('speechSynthesis' in window)) return;
     browserVoices = window.speechSynthesis.getVoices();
     const sel = document.getElementById('voiceNarratorSelect');
     if (!sel) return;
-    const prevVal = sel.value || appState.audio.voiceURI;
-    sel.innerHTML = `<option value="default">${t('defaultNarrator')}</option>`;
-    browserVoices.forEach(v => {
+
+    const currentSelection = appState.audio.voiceURIByLang[appState.lang] || 'default';
+    const bestAuto = getBestVoiceForLang(appState.lang);
+    const autoHint = bestAuto ? ` — ${bestAuto.name.replace(/Microsoft |Google /gi, '').split('(')[0].trim()}` : '';
+
+    sel.innerHTML = `<option value="default">${t('defaultNarrator')}${autoHint}</option>`;
+
+    const langVoices = browserVoices
+        .filter(v => (v.lang || '').toLowerCase().startsWith(appState.lang))
+        .sort((a, b) => scoreVoiceForLanguage(b, appState.lang) - scoreVoiceForLanguage(a, appState.lang));
+
+    const otherVoices = browserVoices
+        .filter(v => !(v.lang || '').toLowerCase().startsWith(appState.lang))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    [...langVoices, ...otherVoices].forEach(v => {
         const opt = document.createElement('option');
         opt.value = v.voiceURI;
         opt.textContent = `${v.name} (${v.lang})`;
-        if (v.voiceURI === prevVal) opt.selected = true;
+        if (v.voiceURI === currentSelection) opt.selected = true;
         sel.appendChild(opt);
     });
+
+    if (currentSelection === 'default') {
+        sel.value = 'default';
+    }
 }
+
 if ('speechSynthesis' in window) {
     loadVoices();
     if (speechSynthesis.onvoiceschanged !== undefined) {
@@ -728,18 +816,49 @@ if ('speechSynthesis' in window) {
     }
 }
 
+function normalizeTextForSpeech(text) {
+    if (!text) return '';
+    return text
+        .replace(/[_/]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\b[A-ZÁÉÍÓÚÜÑ]{3,}\b/g, (word) => {
+            if (/^[IVXLCDM]{2,4}$/.test(word)) return word;
+            return word.charAt(0) + word.slice(1).toLowerCase();
+        });
+}
+
 function speakText(text) {
     if (!('speechSynthesis' in window) || !text) return;
+    if (!browserVoices.length) {
+        browserVoices = window.speechSynthesis.getVoices();
+    }
+
     window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const chosen = browserVoices.find(v => v.voiceURI === appState.audio.voiceURI);
+
+    const spokenText = normalizeTextForSpeech(text);
+    if (!spokenText) return;
+
+    const u = new SpeechSynthesisUtterance(spokenText);
+    const savedURI = appState.audio.voiceURIByLang[appState.lang] || 'default';
+    let chosen = null;
+
+    if (savedURI !== 'default') {
+        chosen = browserVoices.find(v => v.voiceURI === savedURI) || null;
+    }
+    if (!chosen) {
+        chosen = getBestVoiceForLang(appState.lang);
+    }
+
     if (chosen) {
         u.voice = chosen;
         u.lang = chosen.lang;
     } else {
-        u.lang = appState.lang === 'es' ? 'es-ES' : 'en-US';
+        u.lang = appState.lang === 'es' ? 'es-CO' : 'en-US';
     }
+
     u.rate = appState.audio.rate || 1.0;
+    u.pitch = 1.0;
     window.speechSynthesis.speak(u);
 }
 
@@ -1052,6 +1171,7 @@ function applyTranslations() {
     setTextIfPresent('uiLabelNarrator', t('labelNarrator'));
     setTextIfPresent('uiLabelAutoRead', t('labelAutoRead'));
     setTextIfPresent('uiLabelSfx', t('labelSfx'));
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     loadVoices();
 
     setTextIfPresent('uiLobbyTitle', t('lobbyTitle'));
@@ -3094,17 +3214,30 @@ window.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    document.getElementById('voiceRateSelect').addEventListener('change', (e) => {
+    const voiceRateEl = document.getElementById('voiceRateSelect');
+    const voiceNarratorEl = document.getElementById('voiceNarratorSelect');
+    const autoReadEl = document.getElementById('autoReadToggle');
+    const sfxEl = document.getElementById('sfxToggle');
+
+    if (voiceRateEl) voiceRateEl.value = String(appState.audio.rate);
+    if (autoReadEl) autoReadEl.checked = appState.audio.autoRead;
+    if (sfxEl) sfxEl.checked = appState.audio.sfx;
+
+    voiceRateEl.addEventListener('change', (e) => {
         appState.audio.rate = parseFloat(e.target.value) || 1.0;
+        localStorage.setItem('upartrivia_voice_rate', appState.audio.rate);
     });
-    document.getElementById('voiceNarratorSelect').addEventListener('change', (e) => {
-        appState.audio.voiceURI = e.target.value;
+    voiceNarratorEl.addEventListener('change', (e) => {
+        appState.audio.voiceURIByLang[appState.lang] = e.target.value;
+        localStorage.setItem(`upartrivia_voice_uri_${appState.lang}`, e.target.value);
     });
-    document.getElementById('autoReadToggle').addEventListener('change', (e) => {
+    autoReadEl.addEventListener('change', (e) => {
         appState.audio.autoRead = e.target.checked;
+        localStorage.setItem('upartrivia_auto_read', appState.audio.autoRead ? 'true' : 'false');
     });
-    document.getElementById('sfxToggle').addEventListener('change', (e) => {
+    sfxEl.addEventListener('change', (e) => {
         appState.audio.sfx = e.target.checked;
+        localStorage.setItem('upartrivia_sfx', appState.audio.sfx ? 'true' : 'false');
     });
     document.getElementById('btnTestVoice').addEventListener('click', () => {
         speakText(t('testVoicePhrase'));
