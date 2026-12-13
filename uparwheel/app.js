@@ -35,7 +35,7 @@ const I18N = {
         rateNormal: "Normal (1.0x)",
         rateFast: "Rápido (1.25x)",
         labelNarrator: "Narrador del navegador",
-        defaultNarrator: "Predeterminado del navegador",
+        defaultNarrator: "Automático (Colombia / LatAm)",
         labelMuteNarrator: "Silenciar narrador",
         labelWheelSound: "Sonido de ruleta al girar",
         labelRemovalMode: "Al seleccionar:",
@@ -101,7 +101,7 @@ const I18N = {
         rateNormal: "Normal (1.0x)",
         rateFast: "Fast (1.25x)",
         labelNarrator: "Browser narrator",
-        defaultNarrator: "System default voice",
+        defaultNarrator: "Automatic (Natural EN-US)",
         labelMuteNarrator: "Mute narrator",
         labelWheelSound: "Wheel spinning sound",
         labelRemovalMode: "On selection:",
@@ -156,10 +156,13 @@ const I18N = {
 let currentLang = localStorage.getItem('ruleta_lang') || 'es';
 let currentTheme = localStorage.getItem('ruleta_theme') || 'light';
 
-// Configuración de Audio y Voz con persistencia
+// Configuración de Audio y Voz con persistencia independiente por idioma (ES / EN)
 let audioConfig = {
-    rate: parseFloat(localStorage.getItem('ruleta_voice_rate')) || 0.95,
-    voiceURI: localStorage.getItem('ruleta_voice_uri') || 'default',
+    rate: parseFloat(localStorage.getItem('ruleta_voice_rate')) || 0.98,
+    voiceURIByLang: {
+        es: localStorage.getItem('ruleta_voice_uri_es') || 'default',
+        en: localStorage.getItem('ruleta_voice_uri_en') || 'default'
+    },
     muteNarrator: localStorage.getItem('ruleta_mute_narrator') === 'true',
     wheelSound: localStorage.getItem('ruleta_wheel_sound') !== 'false' // true por defecto
 };
@@ -359,26 +362,96 @@ function extractNamesFromRawText(rawText, shouldInvert, shouldTitleCase) {
     return foundNames;
 }
 
-/* --------------------------------------------------------------------------
-   MOTOR DE SÍNTESIS DE VOZ (SPEECH SYNTHESIS CONFIGURABLE)
-   -------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------------------------------------------------
+   MOTOR DE SÍNTESIS DE VOZ (SPEECH SYNTHESIS CONFIGURABLE, PRIORIDAD COLOMBIA / LATAM EN ES Y EN-US EN EN)
+   ---------------------------------------------------------------------------------------------------------- */
+const LATAM_LOCALES = [
+    'es-co', 'es-mx', 'es-us', 'es-419', 'es-ec', 'es-ve', 'es-pe',
+    'es-cl', 'es-ar', 'es-uy', 'es-py', 'es-bo', 'es-cr', 'es-pa',
+    'es-do', 'es-gt', 'es-hn', 'es-ni', 'es-sv', 'es-pr', 'es-cu'
+];
+
+function scoreVoiceForLanguage(voice, targetLang) {
+    const vLang = (voice.lang || '').toLowerCase().replace('_', '-');
+    const vName = (voice.name || '').toLowerCase();
+
+    if (targetLang === 'es') {
+        if (!vLang.startsWith('es')) return -1000;
+
+        let score = 0;
+
+        // 1. Prioridad geográfica: Colombia > México/US/419 > Resto LatAm > Genérico > España (último recurso)
+        if (vLang === 'es-co' || vName.includes('colombia')) {
+            score += 600;
+        } else if (vLang === 'es-mx' || vLang === 'es-us' || vLang === 'es-419') {
+            score += 420;
+        } else if (LATAM_LOCALES.includes(vLang)) {
+            score += 360;
+        } else if (vLang === 'es') {
+            score += 220;
+        } else if (vLang === 'es-es' || vName.includes('spain') || vName.includes('españa')) {
+            score += 40;
+        } else {
+            score += 180;
+        }
+
+        // 2. Prioridad de naturalidad (voces neuronales / online / Google)
+        if (/natural|neural|online|wavenet|premium|enhanced/.test(vName)) score += 160;
+        if (/salom[eé]|gonzalo/.test(vName)) score += 140; // Voces neuronales de Colombia
+        if (/dalia|jorge|paloma|paulina|alonso|camila|lupe|andrea|sabina/.test(vName) && vLang !== 'es-es') score += 95;
+        if (vName.includes('google') && vLang !== 'es-es') score += 75;
+
+        // Penalizar voces robóticas o muy marcadas de España si hay alternativas
+        if (vLang === 'es-es' && /helena|pablo|laura|m[oó]nica/.test(vName)) score -= 30;
+
+        return score;
+    }
+
+    // Idioma Inglés ('en')
+    if (!vLang.startsWith('en')) return -1000;
+
+    let score = vLang === 'en-us' ? 450 : 280;
+    if (/natural|neural|online|wavenet|premium|enhanced/.test(vName)) score += 160;
+    if (/aria|jenny|guy|samantha|ava|andrew|google us english/.test(vName)) score += 100;
+    if (vName.includes('google')) score += 70;
+
+    return score;
+}
+
+function getBestVoiceForLang(lang) {
+    if (!('speechSynthesis' in window)) return null;
+    if (!availableVoices.length) {
+        availableVoices = window.speechSynthesis.getVoices();
+    }
+
+    const candidates = availableVoices
+        .map(voice => ({ voice, score: scoreVoiceForLanguage(voice, lang) }))
+        .filter(item => item.score > 0)
+        .sort((a, b) => b.score - a.score);
+
+    return candidates.length ? candidates[0].voice : null;
+}
+
 function populateVoiceList() {
     if (!('speechSynthesis' in window)) return;
     availableVoices = window.speechSynthesis.getVoices();
 
-    const currentSelection = audioConfig.voiceURI;
-    voiceNarratorSelect.innerHTML = `<option value="default">${t('defaultNarrator')}</option>`;
+    const currentSelection = audioConfig.voiceURIByLang[currentLang] || 'default';
+    const bestAuto = getBestVoiceForLang(currentLang);
+    const autoHint = bestAuto ? ` — ${bestAuto.name.replace(/Microsoft |Google /gi, '').split('(')[0].trim()}` : '';
 
-    // Ordenar voces priorizando el idioma actual (es o en)
-    const sortedVoices = [...availableVoices].sort((a, b) => {
-        const aMatches = a.lang.toLowerCase().startsWith(currentLang);
-        const bMatches = b.lang.toLowerCase().startsWith(currentLang);
-        if (aMatches && !bMatches) return -1;
-        if (!aMatches && bMatches) return 1;
-        return a.name.localeCompare(b.name);
-    });
+    voiceNarratorSelect.innerHTML = `<option value="default">${t('defaultNarrator')}${autoHint}</option>`;
 
-    sortedVoices.forEach((voice) => {
+    // Mostrar primero las voces del idioma activo ordenadas por nuestra prioridad (Colombia -> LatAm -> resto)
+    const langVoices = availableVoices
+        .filter(v => (v.lang || '').toLowerCase().startsWith(currentLang))
+        .sort((a, b) => scoreVoiceForLanguage(b, currentLang) - scoreVoiceForLanguage(a, currentLang));
+
+    const otherVoices = availableVoices
+        .filter(v => !(v.lang || '').toLowerCase().startsWith(currentLang))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    [...langVoices, ...otherVoices].forEach((voice) => {
         const option = document.createElement('option');
         option.value = voice.voiceURI;
         option.textContent = `${voice.name} (${voice.lang})`;
@@ -387,6 +460,10 @@ function populateVoiceList() {
         }
         voiceNarratorSelect.appendChild(option);
     });
+
+    if (currentSelection === 'default') {
+        voiceNarratorSelect.value = 'default';
+    }
 }
 
 if ('speechSynthesis' in window) {
@@ -396,34 +473,67 @@ if ('speechSynthesis' in window) {
     }
 }
 
+/**
+ * Normaliza palabras en MAYÚSCULAS sostenidas (ej. "CARLOS PEREZ") a formato natural
+ * para evitar que el motor de voz las deletree o las lea con fonética inglesa.
+ */
+function normalizeTextForSpeech(text) {
+    if (!text) return '';
+    return text
+        .replace(/[_/]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\b[A-ZÁÉÍÓÚÜÑ]{3,}\b/g, (word) => {
+            // Conservar números romanos cortos comunes (ej. III, IV)
+            if (/^[IVXLCDM]{2,4}$/.test(word)) return word;
+            return word.charAt(0) + word.slice(1).toLowerCase();
+        });
+}
+
 function buildSpeechPhrase(rawPrefix, winner) {
+    const cleanWinner = normalizeTextForSpeech(winner);
     if (!rawPrefix || !rawPrefix.trim()) {
-        return winner;
+        return cleanWinner;
     }
-    let cleanPrefix = rawPrefix.trim().replace(/[:\-\/,]+\$/, '').trim();
-    return `${cleanPrefix}, ${winner}`;
+    const cleanPrefix = normalizeTextForSpeech(rawPrefix.trim().replace(/[:\-\/,]+$/, '').trim());
+    return `${cleanPrefix}, ${cleanWinner}`;
 }
 
 function speakSequence(phrases, forcePlay = false) {
     if (!('speechSynthesis' in window) || phrases.length === 0) return;
     if (audioConfig.muteNarrator && !forcePlay) return;
 
+    if (!availableVoices.length) {
+        availableVoices = window.speechSynthesis.getVoices();
+    }
+
     window.speechSynthesis.cancel();
 
-    const selectedVoiceObj = availableVoices.find(v => v.voiceURI === audioConfig.voiceURI);
+    const savedURI = audioConfig.voiceURIByLang[currentLang] || 'default';
+    let chosenVoice = null;
+
+    if (savedURI !== 'default') {
+        chosenVoice = availableVoices.find(v => v.voiceURI === savedURI) || null;
+    }
+    if (!chosenVoice) {
+        chosenVoice = getBestVoiceForLang(currentLang);
+    }
 
     phrases.forEach((phrase) => {
-        if (!phrase.trim()) return;
-        const utterance = new SpeechSynthesisUtterance(phrase);
+        const spokenText = normalizeTextForSpeech(phrase);
+        if (!spokenText) return;
 
-        if (selectedVoiceObj) {
-            utterance.voice = selectedVoiceObj;
-            utterance.lang = selectedVoiceObj.lang;
+        const utterance = new SpeechSynthesisUtterance(spokenText);
+
+        if (chosenVoice) {
+            utterance.voice = chosenVoice;
+            utterance.lang = chosenVoice.lang;
         } else {
-            utterance.lang = currentLang === 'es' ? 'es-ES' : 'en-US';
+            utterance.lang = currentLang === 'es' ? 'es-CO' : 'en-US';
         }
 
-        utterance.rate = audioConfig.rate || 0.95;
+        utterance.rate = audioConfig.rate || 0.98;
+        utterance.pitch = 1.0;
         window.speechSynthesis.speak(utterance);
     });
 }
@@ -951,6 +1061,7 @@ function applyTranslations() {
 
     toggleWheel2Btn.textContent = wheel2Active ? t('removeWheel2') : t('addWheel2');
 
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     populateVoiceList();
     wheel1.updateNames();
     wheel2.updateNames();
@@ -985,8 +1096,8 @@ voiceRateSelect.addEventListener('change', () => {
 });
 
 voiceNarratorSelect.addEventListener('change', () => {
-    audioConfig.voiceURI = voiceNarratorSelect.value;
-    localStorage.setItem('ruleta_voice_uri', audioConfig.voiceURI);
+    audioConfig.voiceURIByLang[currentLang] = voiceNarratorSelect.value;
+    localStorage.setItem(`ruleta_voice_uri_${currentLang}`, voiceNarratorSelect.value);
 });
 
 muteNarratorToggle.addEventListener('change', () => {
